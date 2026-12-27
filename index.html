@@ -21,48 +21,59 @@ small{color:var(--soft);display:block}
 .txt{white-space:pre-wrap}
 label{display:block;margin-top:10px}
 </style></head><body><main id="app"></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const app=document.getElementById('app');
 let db,all=[],q='',cat='';
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 const $=id=>document.getElementById(id);
-function tx(mode,fn){return new Promise((ok,ko)=>{const t=db.transaction('r',mode),r=fn(t.objectStore('r'));t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>ko(t.error)})}
-async function load(){all=await tx('readonly',s=>s.getAll());all.sort((a,b)=>a.titre.localeCompare(b.titre,'fr'))}
+let refresh=()=>{};
+const fail=e=>alert('Synchronisation impossible : '+(e.code||e.message));
+const col=()=>db.collection('recettes');
+function shrink(src,max){return new Promise((ok,ko)=>{const img=new Image();img.onload=()=>{let w=max,d;do{const k=Math.min(1,w/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);d=c.toDataURL('image/jpeg',.72);w*=.8}while(d.length>400000);ok(d)};img.onerror=ko;img.src=src})}
 const cats=()=>[...new Set(all.map(r=>r.cat).filter(Boolean))].sort();
 
 function list(){
+ refresh=()=>{const s=$('c');s.innerHTML='<option value="">Toutes les catégories</option>'+cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('');draw()};
  app.innerHTML=`<h1>Mes recettes</h1>
  <input id="q" type="search" placeholder="Chercher un plat ou un ingrédient" value="${esc(q)}">
  <select id="c"><option value="">Toutes les catégories</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
  <button id="add">Ajouter une recette</button><div id="l"></div>
  <button class="sec" id="exp">Sauvegarder mes recettes</button>
- <label>Restaurer une sauvegarde<input type="file" id="imp" accept=".json,application/json"></label>`;
- const draw=()=>{
+ <label>Restaurer une sauvegarde<input type="file" id="imp" accept=".json,application/json"></label><button class="sec" id="out">Se déconnecter</button>`;
+ function draw(){
   const f=all.filter(r=>(!cat||r.cat===cat)&&norm(r.titre+' '+r.ing).includes(norm(q)));
   $('l').innerHTML=f.map(r=>`<div class="r" data-id="${esc(r.id)}" role="button" tabindex="0">${r.photo?`<img src="${esc(r.photo)}" alt="">`:''}<div>${esc(r.titre)}<small>${esc(r.cat)}</small></div></div>`).join('')||`<p>${all.length?'Aucune recette trouvée.':'Ajoutez votre première recette.'}</p>`;
   $('l').querySelectorAll('.r').forEach(e=>e.onclick=()=>view(e.dataset.id));
- };
+ }
  $('q').oninput=e=>{q=e.target.value;draw()};
  $('c').onchange=e=>{cat=e.target.value;draw()};
  $('add').onclick=()=>edit({});
  $('exp').onclick=backup;
  $('imp').onchange=restore;
  draw();
+ $('out').onclick=()=>firebase.auth().signOut();
 }
 function view(id){
  const r=all.find(x=>x.id===id);
+ if(!r)return list();
+ const vu=JSON.stringify(r);
+ refresh=()=>{if(JSON.stringify(all.find(x=>x.id===id))!==vu)view(id)};
  app.innerHTML=`<button class="sec" id="back">Retour</button><h1>${esc(r.titre)}</h1><small>${esc(r.cat)}</small>
  ${r.photo?`<img class="photo" src="${esc(r.photo)}" alt="">`:''}
  <h2>Ingrédients</h2><p class="txt">${esc(r.ing)}</p><h2>Préparation</h2><p class="txt">${esc(r.etapes)}</p>
  <button id="ed">Modifier</button><button class="sec" id="del">Supprimer</button>`;
  $('back').onclick=list;
  $('ed').onclick=()=>edit(r);
- $('del').onclick=async()=>{if(confirm('Supprimer cette recette ?')){await tx('readwrite',s=>s.delete(id));await load();list()}};
+ $('del').onclick=async()=>{if(confirm('Supprimer cette recette ?')){col().doc(id).delete().catch(fail);list()}};
  scrollTo(0,0);
 }
 function edit(r){
  let photo=r.photo||'';
+ refresh=()=>{};
  app.innerHTML=`<button class="sec" id="back">Annuler</button>
  <label>Nom<input id="t" value="${esc(r.titre)}"></label>
  <label>Catégorie<input id="k" list="ks" value="${esc(r.cat)}" placeholder="Entrée, plat, dessert…"></label><datalist id="ks">${cats().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
@@ -71,16 +82,14 @@ function edit(r){
  <label>Photo<input type="file" id="p" accept="image/*"></label><button id="ok">Enregistrer</button>`;
  $('back').onclick=()=>r.id?view(r.id):list();
  $('p').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('ok').disabled=true;
-  try{const img=new Image();img.src=URL.createObjectURL(f);await img.decode();
-   const k=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement('canvas');
-   c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);photo=c.toDataURL('image/jpeg',.8)}
+  try{photo=await shrink(URL.createObjectURL(f),1000)}
   catch{alert('Photo illisible, essayez-en une autre.')}
   $('ok').disabled=false};
- $('ok').onclick=async()=>{
+ $('ok').onclick=()=>{
   const n={id:r.id||Date.now().toString(36)+Math.random().toString(36).slice(2),titre:$('t').value.trim(),cat:$('k').value.trim(),ing:$('i').value,etapes:$('e').value,photo};
   if(!n.titre)return alert('Donnez un nom à la recette.');
-  try{await tx('readwrite',s=>s.put(n))}catch{return alert("Enregistrement impossible. Vérifiez l'espace libre.")}
-  await load();view(n.id)};
+  if(JSON.stringify(n).length>600000)return alert('Recette trop lourde.');
+  col().doc(n.id).set(n).catch(fail);view(n.id)};
  scrollTo(0,0);
 }
 async function backup(){
@@ -91,13 +100,34 @@ async function backup(){
 async function restore(e){
  try{const d=JSON.parse(await e.target.files[0].text());
   if(!Array.isArray(d)||!d.every(r=>r&&typeof r.id==='string'&&typeof r.titre==='string'))throw 0;
-  await tx('readwrite',s=>{d.forEach(r=>s.put(r))});await load();list();alert(d.length+' recette(s) restaurée(s).')}
+  for(const r of d){if(r.photo&&r.photo.length>400000)r.photo=await shrink(r.photo,1000);col().doc(r.id).set(r).catch(fail)}alert(d.length+' recette(s) restaurée(s).')}
  catch{alert("Ce fichier n'est pas une sauvegarde valide.")}
 }
-const o=indexedDB.open('recettes',1);
-o.onupgradeneeded=()=>o.result.createObjectStore('r',{keyPath:'id'});
-o.onsuccess=async()=>{db=o.result;await load();list()};
-o.onerror=()=>app.textContent='Impossible d’ouvrir le stockage. Quittez la navigation privée.';
+firebase.initializeApp({apiKey:"AIzaSyAXTRXYEhZglk4SWTgcoYmVwnz-aMOb0yg",authDomain:"recettes-nico.firebaseapp.com",projectId:"recettes-nico",storageBucket:"recettes-nico.firebasestorage.app",messagingSenderId:"1050589218",appId:"1:1050589218:web:d5d9d428fd0662f236f27b"});
+db=firebase.firestore();
+db.enablePersistence().catch(()=>{});
+let stop;
+function login(){
+ refresh=()=>{};
+ app.innerHTML=`<h1>Mes recettes</h1><label>E-mail<input id="m" type="email" autocomplete="username"></label><label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label><button id="in">Se connecter</button>`;
+ $('in').onclick=()=>firebase.auth().signInWithEmailAndPassword($('m').value.trim(),$('pw').value).catch(e=>alert('Connexion impossible : '+e.code));
+}
+// Envoie une seule fois les recettes déjà saisies sur ce téléphone
+function ancien(){
+ if(localStorage.getItem('migre'))return;
+ const o=indexedDB.open('recettes',1);
+ o.onupgradeneeded=()=>o.result.createObjectStore('r',{keyPath:'id'});
+ o.onsuccess=()=>{const g=o.result.transaction('r').objectStore('r').getAll();
+  g.onsuccess=async()=>{try{for(const r of g.result){const d=col().doc(r.id);if((await d.get({source:'server'})).exists)continue;if(r.photo&&r.photo.length>400000)r.photo=await shrink(r.photo,1000);await d.set(r)}
+   localStorage.setItem('migre','1')}catch(e){fail(e)}}};
+}
+firebase.auth().onAuthStateChanged(u=>{
+ if(stop){stop();stop=null}
+ if(!u){all=[];return login()}
+ list();
+ stop=col().onSnapshot(s=>{all=s.docs.map(d=>d.data()).sort((a,b)=>a.titre.localeCompare(b.titre,'fr'));refresh()},fail);
+ ancien();
+});
 navigator.storage?.persist?.();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
