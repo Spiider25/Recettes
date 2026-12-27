@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mes recettes</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f1;--card:#fff;--ink:#1d2a22;--soft:#5d6b62;--line:#d3ddd2;--acc:#8a2846;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141b17;--card:#1e2822;--ink:#eaf0ea;--soft:#a3b2a8;--line:#35433a;--acc:#e58aa4;--on:#2a0b15}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px);max-width:640px;margin-inline:auto}
+h1,h2{font-family:ui-serif,Georgia,serif}
+input,textarea,select,button{font:inherit;color:inherit;width:100%;padding:11px;margin:5px 0;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+textarea{min-height:140px}
+button{background:var(--acc);color:var(--on);border:0;font-weight:600}
+button.sec{background:none;color:var(--acc);border:1px solid var(--line)}
+.r{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.r img{width:56px;height:56px;object-fit:cover;border-radius:8px}
+small{color:var(--soft);display:block}
+.photo{width:100%;border-radius:12px}
+.txt{white-space:pre-wrap}
+label{display:block;margin-top:10px}
+</style></head><body><main id="app"></main>
+<script>
+const app=document.getElementById('app');
+let db,all=[],q='',cat='';
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+const $=id=>document.getElementById(id);
+function tx(mode,fn){return new Promise((ok,ko)=>{const t=db.transaction('r',mode),r=fn(t.objectStore('r'));t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>ko(t.error)})}
+async function load(){all=await tx('readonly',s=>s.getAll());all.sort((a,b)=>a.titre.localeCompare(b.titre,'fr'))}
+const cats=()=>[...new Set(all.map(r=>r.cat).filter(Boolean))].sort();
+
+function list(){
+ app.innerHTML=`<h1>Mes recettes</h1>
+ <input id="q" type="search" placeholder="Chercher un plat ou un ingrédient" value="${esc(q)}">
+ <select id="c"><option value="">Toutes les catégories</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
+ <button id="add">Ajouter une recette</button><div id="l"></div>
+ <button class="sec" id="exp">Sauvegarder mes recettes</button>
+ <label>Restaurer une sauvegarde<input type="file" id="imp" accept=".json,application/json"></label>`;
+ const draw=()=>{
+  const f=all.filter(r=>(!cat||r.cat===cat)&&norm(r.titre+' '+r.ing).includes(norm(q)));
+  $('l').innerHTML=f.map(r=>`<div class="r" data-id="${esc(r.id)}" role="button" tabindex="0">${r.photo?`<img src="${esc(r.photo)}" alt="">`:''}<div>${esc(r.titre)}<small>${esc(r.cat)}</small></div></div>`).join('')||`<p>${all.length?'Aucune recette trouvée.':'Ajoutez votre première recette.'}</p>`;
+  $('l').querySelectorAll('.r').forEach(e=>e.onclick=()=>view(e.dataset.id));
+ };
+ $('q').oninput=e=>{q=e.target.value;draw()};
+ $('c').onchange=e=>{cat=e.target.value;draw()};
+ $('add').onclick=()=>edit({});
+ $('exp').onclick=backup;
+ $('imp').onchange=restore;
+ draw();
+}
+function view(id){
+ const r=all.find(x=>x.id===id);
+ app.innerHTML=`<button class="sec" id="back">Retour</button><h1>${esc(r.titre)}</h1><small>${esc(r.cat)}</small>
+ ${r.photo?`<img class="photo" src="${esc(r.photo)}" alt="">`:''}
+ <h2>Ingrédients</h2><p class="txt">${esc(r.ing)}</p><h2>Préparation</h2><p class="txt">${esc(r.etapes)}</p>
+ <button id="ed">Modifier</button><button class="sec" id="del">Supprimer</button>`;
+ $('back').onclick=list;
+ $('ed').onclick=()=>edit(r);
+ $('del').onclick=async()=>{if(confirm('Supprimer cette recette ?')){await tx('readwrite',s=>s.delete(id));await load();list()}};
+ scrollTo(0,0);
+}
+function edit(r){
+ let photo=r.photo||'';
+ app.innerHTML=`<button class="sec" id="back">Annuler</button>
+ <label>Nom<input id="t" value="${esc(r.titre)}"></label>
+ <label>Catégorie<input id="k" list="ks" value="${esc(r.cat)}" placeholder="Entrée, plat, dessert…"></label><datalist id="ks">${cats().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+ <label>Ingrédients<textarea id="i">${esc(r.ing)}</textarea></label>
+ <label>Préparation<textarea id="e">${esc(r.etapes)}</textarea></label>
+ <label>Photo<input type="file" id="p" accept="image/*"></label><button id="ok">Enregistrer</button>`;
+ $('back').onclick=()=>r.id?view(r.id):list();
+ $('p').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('ok').disabled=true;
+  try{const img=new Image();img.src=URL.createObjectURL(f);await img.decode();
+   const k=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement('canvas');
+   c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);photo=c.toDataURL('image/jpeg',.8)}
+  catch{alert('Photo illisible, essayez-en une autre.')}
+  $('ok').disabled=false};
+ $('ok').onclick=async()=>{
+  const n={id:r.id||Date.now().toString(36)+Math.random().toString(36).slice(2),titre:$('t').value.trim(),cat:$('k').value.trim(),ing:$('i').value,etapes:$('e').value,photo};
+  if(!n.titre)return alert('Donnez un nom à la recette.');
+  try{await tx('readwrite',s=>s.put(n))}catch{return alert("Enregistrement impossible. Vérifiez l'espace libre.")}
+  await load();view(n.id)};
+ scrollTo(0,0);
+}
+async function backup(){
+ const f=new File([JSON.stringify(all)],'recettes-sauvegarde.json',{type:'application/json'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch{}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+}
+async function restore(e){
+ try{const d=JSON.parse(await e.target.files[0].text());
+  if(!Array.isArray(d)||!d.every(r=>r&&typeof r.id==='string'&&typeof r.titre==='string'))throw 0;
+  await tx('readwrite',s=>{d.forEach(r=>s.put(r))});await load();list();alert(d.length+' recette(s) restaurée(s).')}
+ catch{alert("Ce fichier n'est pas une sauvegarde valide.")}
+}
+const o=indexedDB.open('recettes',1);
+o.onupgradeneeded=()=>o.result.createObjectStore('r',{keyPath:'id'});
+o.onsuccess=async()=>{db=o.result;await load();list()};
+o.onerror=()=>app.textContent='Impossible d’ouvrir le stockage. Quittez la navigation privée.';
+navigator.storage?.persist?.();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
