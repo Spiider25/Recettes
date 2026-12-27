@@ -47,7 +47,7 @@ function list(){
  <input id="q" type="search" placeholder="Chercher un plat ou un ingrédient" value="${esc(q)}">
  <select id="c"><option value="">Toutes les catégories</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
  <button class="sec" id="fv" aria-pressed="${favs}">${favs?'Voir toutes les recettes':'♥ Voir mes favoris'}</button>
- <button id="add">Ajouter une recette</button><div id="l"></div>
+ <button id="add">Ajouter une recette</button><button class="sec" id="imt">Importer un texte</button><div id="l"></div>
  <button class="sec" id="exp">Sauvegarder mes recettes</button>
  <label>Restaurer une sauvegarde<input type="file" id="imp" accept=".json,application/json"></label><button class="sec" id="out">Se déconnecter</button>`;
  function draw(){
@@ -58,11 +58,37 @@ function list(){
  $('q').oninput=e=>{q=e.target.value;draw()};
  $('c').onchange=e=>{cat=e.target.value;draw()};
  $('add').onclick=()=>edit({});
+ $('imt').onclick=importer;
  $('fv').onclick=()=>{favs=!favs;list()};
  $('exp').onclick=backup;
  $('imp').onchange=restore;
  draw();
  $('out').onclick=()=>firebase.auth().signOut();
+}
+function analyser(texte){
+ const L=texte.split('\n').map(x=>x.trim()).filter(Boolean);
+ const net=x=>x.replace(/^(?:[-•*▢□]\s*|\d+[.)]\s+)/,'');
+ const hi=/^ingr[ée]dients?(?![\p{L}])/iu, he=/^(pr[ée]paration|[ée]tapes?|instructions|r[ée]alisation|recette)\s*(:.*)?$/i;
+ const avecTitres=L.some(x=>hi.test(x)||he.test(x));
+ let titre='',ing=[],et=[],z='';
+ L.forEach((x,i)=>{
+  if(hi.test(x)){z='i';return}
+  if(he.test(x)){z='e';return}
+  if(!i){titre=x;return}
+  if(z==='i')ing.push(net(x));
+  else if(z==='e')et.push(net(x));
+  else if(!avecTitres)(x.length<60&&/^(?:[-•*▢□]|\d+(?![.)]\s)|[½¼¾])/.test(x)?ing:et).push(net(x));
+  else if(/^(?:[-•*▢□]|\d+\s*(?:g|kg|ml|cl|l)\s)/i.test(x))ing.push(net(x));
+ });
+ const m=texte.match(/(\d+)\s*(?:personnes|pers\b|portions|parts)/i);
+ return {titre,ing:ing.join('\n'),etapes:et.join('\n'),parts:m?+m[1]:4};
+}
+function importer(){
+ refresh=()=>{};
+ app.innerHTML=`<button class="sec" id="back">Annuler</button><h1>Importer une recette</h1><label>Collez le texte de la recette, titre compris<textarea id="tx" style="min-height:45vh"></textarea></label><button id="an">Analyser</button>`;
+ $('back').onclick=list;
+ $('an').onclick=()=>{const t=$('tx').value.trim();if(!t)return alert('Collez d’abord une recette.');edit(analyser(t));alert('Vérifiez chaque champ, puis touchez Enregistrer.')};
+ scrollTo(0,0);
 }
 function view(id,nb){
  const r=all.find(x=>x.id===id);
