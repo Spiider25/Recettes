@@ -20,6 +20,19 @@ small{color:var(--soft);display:block}
 .photo{width:100%;border-radius:12px}
 .txt{white-space:pre-wrap}
 label{display:block;margin-top:10px}
+
+:root{--bg:#f7efdd;--card:#fdf8ec;--ink:#3b2a1e;--soft:#7a6450;--line:#d6c3a0;--acc:#7d2f24;--on:#fdf6e6}
+@media(prefers-color-scheme:dark){:root{--bg:#1f1914;--card:#2a221b;--ink:#efe3cb;--soft:#b9a78a;--line:#4d3f30;--acc:#e39a82;--on:#2b100a}}
+body{font-family:"Iowan Old Style",Palatino,ui-serif,Georgia,serif}
+main{border:3px double var(--line);border-radius:4px;padding:14px}
+h1{text-align:center;color:var(--acc);font-style:italic;font-size:32px;line-height:1.2;margin:14px 0}
+h1::after{content:"❦";display:block;font-size:22px;font-style:normal;color:var(--soft)}
+h2{color:var(--acc);font-variant:small-caps;letter-spacing:.06em;text-align:center;border-bottom:1px solid var(--line);padding-bottom:4px}
+h1+small{text-align:center;font-variant:small-caps;font-size:18px;margin-bottom:12px}
+input,textarea,select,button{border-radius:4px}
+#l .r{border-bottom:1px dotted var(--soft);font-size:20px}
+.r img,.photo{border:5px solid var(--card);border-radius:2px;box-shadow:0 2px 8px #0003}
+.txt{line-height:1.7}
 </style></head><body><main id="app"></main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -43,7 +56,7 @@ const cats=()=>[...new Set(all.map(r=>r.cat).filter(Boolean))].sort();
 
 function list(){
  refresh=()=>{const s=$('c');s.innerHTML='<option value="">Toutes les catégories</option>'+cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('');draw()};
- app.innerHTML=`<h1>Mes recettes</h1>
+ app.innerHTML=`<h1>Notre livre de recettes</h1>
  <input id="q" type="search" placeholder="Chercher un plat ou un ingrédient" value="${esc(q)}">
  <select id="c"><option value="">Toutes les catégories</option>${cats().map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
  <button class="sec" id="fv" aria-pressed="${favs}">${favs?'Voir toutes les recettes':'♥ Voir mes favoris'}</button>
@@ -161,7 +174,7 @@ db.enablePersistence().catch(()=>{});
 let stop;
 function login(){
  refresh=()=>{};
- app.innerHTML=`<h1>Mes recettes</h1><label>E-mail<input id="m" type="email" autocomplete="username"></label><label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label><button id="in">Se connecter</button>`;
+ app.innerHTML=`<h1>Notre livre de recettes</h1><label>E-mail<input id="m" type="email" autocomplete="username"></label><label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label><button id="in">Se connecter</button>`;
  $('in').onclick=()=>firebase.auth().signInWithEmailAndPassword($('m').value.trim(),$('pw').value).catch(e=>alert('Connexion impossible : '+e.code));
 }
 // Envoie une seule fois les recettes déjà saisies sur ce téléphone
